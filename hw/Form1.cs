@@ -1,0 +1,44 @@
+﻿using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Data;
+using System.Drawing;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace hw
+{
+    public partial class Form1 : Form
+    {
+        public Form1()
+        {
+            InitializeComponent();
+        }
+
+        private void button1_Click(object sender, EventArgs e)
+        {
+            string account = textBox1.Text;
+            string password = textBox2.Text;
+
+            if (account.Length == 9 && password == "123456")
+            {
+                Form2 f2 = new Form2();
+                f2.Owner = this; // 記得設定 Owner 才能回來
+                this.Hide();
+                f2.Show();
+            }
+            else
+            {
+                MessageBox.Show("帳號或密碼錯誤");
+            }
+        }
+
+        private void textBox1_TextChanged(object sender, EventArgs e)
+        {
+
+        }
+    }
+}
+
