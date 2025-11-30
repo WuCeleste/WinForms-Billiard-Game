@@ -1,0 +1,10 @@
+bin/
+obj/
+*.user
+*.cache
+*.vs/
+*.exe
+*.dll
+*.pdb
+*.suo
+*.tmp
