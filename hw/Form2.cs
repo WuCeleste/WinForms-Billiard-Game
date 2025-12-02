@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using static System.Windows.Forms.VisualStyles.VisualStyleElement.Button;
 
 namespace hw
 {
@@ -15,7 +17,20 @@ namespace hw
     {
         ball[] balls = new ball[10];
 
-        // 加入 Double Buffer 成員
+        // ＝＝＝ Note 9 用的變數 ＝＝＝
+        bool drawDirections = false;     // 是否畫三條方向線
+        bool pauseOnHit = false;         // 是否在碰撞後暫停
+
+        // 三條線（A:原方向、B:碰撞後b0、C:碰撞後b1）
+        PointF lineA_start, lineA_end;
+        PointF lineB_start, lineB_end;
+        PointF lineC_start, lineC_end;
+
+        // b0 碰撞前資訊
+        double prev_ang_b0 = 0;
+        double prev_spd_b0 = 0;
+
+        // Double Buffer
         BufferedGraphicsContext currentContext;
         BufferedGraphics gBuffer;
 
@@ -23,7 +38,6 @@ namespace hw
         {
             InitializeComponent();
 
-            // 設定 panel1 的 DoubleBuffered 屬性（反射）
             typeof(Panel).InvokeMember("DoubleBuffered",
                 BindingFlags.SetProperty | BindingFlags.Instance | BindingFlags.NonPublic,
                 null, panel1, new object[] { true });
@@ -43,7 +57,7 @@ namespace hw
                 Color c = Color.FromArgb((i * 100) % 256, (i * 50) % 256, (i * 25) % 256);
                 balls[i] = new ball(i, x, y, c);
             }
-            balls[0] = new ball(0, 260, 120, Color.White); // 白球
+            balls[0] = new ball(0, 260, 120, Color.White);  // 白球
 
             vScrollBar1.Minimum = 1;
             vScrollBar1.Maximum = 31;
@@ -58,7 +72,6 @@ namespace hw
 
             timer1.Interval = 20;
 
-            // 初始化雙緩衝繪圖物件
             currentContext = BufferedGraphicsManager.Current;
             gBuffer = currentContext.Allocate(panel1.CreateGraphics(),
                 new Rectangle(0, 0, panel1.Width, panel1.Height));
@@ -87,18 +100,15 @@ namespace hw
         {
             Graphics g = gBuffer.Graphics;
 
-            // 清除背景
             g.Clear(panel1.BackColor);
 
-            // 畫桌布背景
             g.FillRectangle(Brushes.ForestGreen, 0, 0, panel1.Width, panel1.Height);
             g.DrawRectangle(Pens.LightBlue, 0, 0, panel1.Width - 1, panel1.Height - 1);
 
-            // 畫球
             foreach (var b in balls)
                 b.draw(g);
 
-            // 畫球桿
+            // 畫球桿（白球停時）
             if (balls[0].spd == 0)
             {
                 double ang = balls[0].ang + Math.PI;
@@ -106,18 +116,47 @@ namespace hw
                 float ay = (float)balls[0].y;
                 float bx = (float)(balls[0].x - 20 * Math.Cos(ang));
                 float by = (float)(balls[0].y - 20 * Math.Sin(ang));
+
                 g.DrawLine(Pens.Orange, ax, ay, bx, by);
 
                 Pen pen = new Pen(Color.SaddleBrown, 3);
                 g.DrawLine(pen, ax, ay, bx, by);
             }
 
-            // 將畫面送出到裝置
+            // ＝＝＝ Note 9：畫三條方向線 ＝＝＝
+            if (drawDirections)
+            {
+                Pen pA = new Pen(Color.Black, 3);   // 原方向
+                Pen pB = new Pen(Color.Yellow, 3);  // b0 碰撞後
+                Pen pC = new Pen(Color.Red, 3);     // b1 碰撞後
+
+                pA.EndCap = LineCap.ArrowAnchor;
+                pB.EndCap = LineCap.ArrowAnchor;
+                pC.EndCap = LineCap.ArrowAnchor;
+
+                g.DrawLine(pA, lineA_start, lineA_end);
+                g.DrawLine(pB, lineB_start, lineB_end);
+                g.DrawLine(pC, lineC_start, lineC_end);
+            }
+
             gBuffer.Render(e.Graphics);
+        }
+
+        private void checkBox1_CheckedChanged(object sender, EventArgs e)
+        {
+
         }
 
         private void panel1_MouseClick(object sender, MouseEventArgs e)
         {
+            // 如果正在畫方向線，點一下要恢復移動
+            if (drawDirections)
+            {
+                drawDirections = false;
+                timer1.Start();
+                return;
+            }
+
             double dx = e.X - balls[0].x;
             double dy = e.Y - balls[0].y;
             double angle = Math.Atan2(dy, dx);
@@ -128,7 +167,6 @@ namespace hw
         private void timer1_Tick(object sender, EventArgs e)
         {
             double fr = (vScrollBar1.Maximum - vScrollBar1.Value + 1) / 150.0;
-            double spd_sum = 0;
 
             for (int i = 0; i < 10; i++)
             {
@@ -136,7 +174,6 @@ namespace hw
                 {
                     balls[i].move(fr);
                     balls[i].rebound(panel1.Width, panel1.Height);
-                    spd_sum += balls[i].spd;
                 }
 
                 for (int j = i + 1; j < 10; j++)
@@ -157,6 +194,11 @@ namespace hw
 
             if (dist < minDist && dist > 0.01)
             {
+                // 記錄碰撞前 b0 的方向線
+                prev_ang_b0 = b0.ang;
+                prev_spd_b0 = b0.spd;
+
+                // 拉回接觸點
                 double overlap = 0.5 * (minDist - dist);
                 double nx = dx / dist;
                 double ny = dy / dist;
@@ -166,6 +208,7 @@ namespace hw
                 b1.x += overlap * nx;
                 b1.y += overlap * ny;
 
+                // 計算速度
                 double v0x = b0.spd * Math.Cos(b0.ang);
                 double v0y = b0.spd * Math.Sin(b0.ang);
                 double v1x = b1.spd * Math.Cos(b1.ang);
@@ -187,6 +230,33 @@ namespace hw
                 b1.spd = Math.Sqrt(v1x * v1x + v1y * v1y);
                 b0.ang = Math.Atan2(v0y, v0x);
                 b1.ang = Math.Atan2(v1y, v1x);
+
+                // ＝＝＝ Note 9：碰撞後暫停並畫三條線 ＝＝＝
+                if (checkBox1.Checked)
+                {
+                    drawDirections = true;
+                    timer1.Stop();
+
+                    // A: b0 原方向（黑）
+                    lineA_start = new PointF((float)b0.x, (float)b0.y);
+                    lineA_end = new PointF(
+                        (float)(b0.x + 5 * prev_spd_b0 * Math.Cos(prev_ang_b0)),
+                        (float)(b0.y + 5 * prev_spd_b0 * Math.Sin(prev_ang_b0)));
+
+                    // B: b0 碰撞後（黃）
+                    lineB_start = new PointF((float)b0.x, (float)b0.y);
+                    lineB_end = new PointF(
+                        (float)(b0.x + 5 * b0.spd * Math.Cos(b0.ang)),
+                        (float)(b0.y + 5 * b0.spd * Math.Sin(b0.ang)));
+
+                    // C: b1 碰撞後（紅）
+                    lineC_start = new PointF((float)b1.x, (float)b1.y);
+                    lineC_end = new PointF(
+                        (float)(b1.x + 5 * b1.spd * Math.Cos(b1.ang)),
+                        (float)(b1.y + 5 * b1.spd * Math.Sin(b1.ang)));
+
+                    panel1.Invalidate();
+                }
             }
         }
     }
